@@ -1,0 +1,124 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function getUserData(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data;
+    }
+
+    // Users collection:
+    // - Users can read their own profile or their connected partner's profile.
+    // - Users can create their own profile once with role 'woman' or 'caretaker' and null pairing IDs.
+    // - Users can update safe profile/presence/FCM fields, but cannot change uid, role, caretakerId, womanId, or createdAt.
+    match /users/{uid} {
+      allow read: if isOwner(uid)
+        || (isSignedIn() && (
+          resource.data.caretakerId == request.auth.uid
+          || resource.data.womanId == request.auth.uid
+        ));
+
+      allow create: if isOwner(uid)
+        && request.resource.data.keys().hasAll([
+          'uid', 'fullName', 'email', 'phone', 'role',
+          'caretakerId', 'womanId', 'fcmToken', 'createdAt'
+        ])
+        && request.resource.data.uid == uid
+        && request.resource.data.role in ['woman', 'caretaker']
+        && request.resource.data.caretakerId == null
+        && request.resource.data.womanId == null
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 1
+        && request.resource.data.email is string
+        && request.resource.data.phone is string;
+
+      allow update: if isOwner(uid)
+        && request.resource.data.uid == resource.data.uid
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.caretakerId == resource.data.caretakerId
+        && request.resource.data.womanId == resource.data.womanId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'fullName', 'phone', 'fcmToken', 'fcmTokenUpdatedAt',
+          'lastSeenAt', 'isOnline', 'updatedAt'
+        ]);
+
+      allow delete: if false;
+    }
+
+    // Emergencies collection:
+    // - Only the woman and her connected caretaker can read the emergency.
+    // - Only the paired woman can create an ACTIVE emergency referencing her connected caretaker.
+    // - Only the woman can update location fields while the emergency is ACTIVE.
+    // - Only the connected caretaker can resolve an ACTIVE emergency.
+    match /emergencies/{emergencyId} {
+      allow read: if isSignedIn() && (
+        resource.data.womanId == request.auth.uid
+        || resource.data.caretakerId == request.auth.uid
+      );
+
+      allow create: if isSignedIn()
+        && request.resource.data.emergencyId == emergencyId
+        && request.resource.data.womanId == request.auth.uid
+        && request.resource.data.status == 'ACTIVE'
+        && request.resource.data.resolvedAt == null
+        && request.resource.data.resolvedBy == null
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getUserData(request.auth.uid).role == 'woman'
+        && getUserData(request.auth.uid).caretakerId != null
+        && request.resource.data.caretakerId == getUserData(request.auth.uid).caretakerId;
+
+      allow update: if isSignedIn() && resource.data.status == 'ACTIVE' && (
+        // Woman updates live GPS location for her active emergency only
+        (
+          resource.data.womanId == request.auth.uid
+          && request.resource.data.status == 'ACTIVE'
+          && request.resource.data.womanId == resource.data.womanId
+          && request.resource.data.caretakerId == resource.data.caretakerId
+          && request.resource.data.emergencyId == resource.data.emergencyId
+          && request.resource.data.activatedAt == resource.data.activatedAt
+          && request.resource.data.resolvedAt == resource.data.resolvedAt
+          && request.resource.data.resolvedBy == resource.data.resolvedBy
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'latitude', 'longitude', 'accuracy', 'locationUpdatedAt',
+            'locationStatus', 'locationError'
+          ])
+        )
+        ||
+        // Connected caretaker resolves the active emergency
+        (
+          resource.data.caretakerId == request.auth.uid
+          && request.resource.data.status == 'RESOLVED'
+          && request.resource.data.resolvedBy == request.auth.uid
+          && request.resource.data.resolvedAt != null
+          && request.resource.data.womanId == resource.data.womanId
+          && request.resource.data.caretakerId == resource.data.caretakerId
+          && request.resource.data.emergencyId == resource.data.emergencyId
+          && request.resource.data.activatedAt == resource.data.activatedAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'status', 'resolvedAt', 'resolvedBy', 'resolutionNote'
+          ])
+        )
+      );
+
+      allow delete: if false;
+    }
+
+    // Pairing codes are strictly server-only (Cloud Functions via Admin SDK).
+    match /pairingCodes/{codeHash} {
+      allow read, write: if false;
+    }
+
+    // Deny everything else by default.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
