@@ -1,3 +1,5 @@
+import { isFirebaseConfigured } from '../firebase/config';
+
 const SESSION_ROLE_KEY = 'sheguard_demo_session_role';
 const ACTIVE_EMERGENCY_KEY = 'sheguard_demo_active_emergency';
 const HISTORY_KEY = 'sheguard_demo_history';
@@ -110,6 +112,10 @@ export function getDemoSessionRole() {
   } catch {
     return null;
   }
+}
+
+export function isDemoSessionActive() {
+  return !isFirebaseConfigured || Boolean(getDemoSessionRole());
 }
 
 export function loginDemoUser(role) {

@@ -5,7 +5,7 @@ import { useAuth } from '../hooks/useAuth';
 
 export default function Landing() {
   const navigate = useNavigate();
-  const { isAuthenticated, profile, isDemoMode, demoLogin } = useAuth();
+  const { isAuthenticated, profile, demoLogin } = useAuth();
   const dashboardPath =
     profile?.role === 'caretaker' ? '/caretaker/dashboard' : '/woman/dashboard';
 
@@ -38,14 +38,12 @@ export default function Landing() {
                 >
                   Login
                 </Link>
-                {!isDemoMode && (
-                  <Link
-                    to="/register"
-                    className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
-                  >
-                    Create Account
-                  </Link>
-                )}
+                <Link
+                  to="/register"
+                  className="rounded-md bg-red-600 px-4 py-2 text-sm font-semibold text-white hover:bg-red-700"
+                >
+                  Create Account
+                </Link>
               </>
             )}
           </div>
@@ -64,7 +62,7 @@ export default function Landing() {
             arrives.
           </p>
 
-          {isDemoMode && !isAuthenticated && (
+          {!isAuthenticated && (
             <div className="mt-8 rounded-lg border border-neutral-200 bg-neutral-50 p-5">
               <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
                 Interactive Demo Access
@@ -94,34 +92,32 @@ export default function Landing() {
             </div>
           )}
 
-          {(!isDemoMode || isAuthenticated) && (
-            <div className="mt-8 flex flex-wrap gap-3">
-              {isAuthenticated ? (
+          <div className="mt-6 flex flex-wrap gap-3">
+            {isAuthenticated ? (
+              <Link
+                to={dashboardPath}
+                className="inline-flex items-center gap-2 rounded-md bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
+              >
+                <span>Go to Your Dashboard</span>
+                <ArrowRight className="h-4 w-4" />
+              </Link>
+            ) : (
+              <>
                 <Link
-                  to={dashboardPath}
-                  className="inline-flex items-center gap-2 rounded-md bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
+                  to="/register"
+                  className="rounded-md bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
                 >
-                  <span>Go to Your Dashboard</span>
-                  <ArrowRight className="h-4 w-4" />
+                  Create Account
                 </Link>
-              ) : (
-                <>
-                  <Link
-                    to="/register"
-                    className="rounded-md bg-red-600 px-5 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
-                  >
-                    Create Account
-                  </Link>
-                  <Link
-                    to="/login"
-                    className="rounded-md border border-neutral-300 bg-white px-5 py-2.5 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
-                  >
-                    Login
-                  </Link>
-                </>
-              )}
-            </div>
-          )}
+                <Link
+                  to="/login"
+                  className="rounded-md border border-neutral-300 bg-white px-5 py-2.5 text-sm font-medium text-neutral-800 hover:bg-neutral-50"
+                >
+                  Login
+                </Link>
+              </>
+            )}
+          </div>
         </section>
 
         <section className="mt-14 grid gap-6 border-t border-neutral-200 pt-10 sm:grid-cols-2">

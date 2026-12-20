@@ -13,6 +13,7 @@ import {
   DEMO_USERS,
   getDemoEmergencyState,
   getDemoSessionRole,
+  isDemoSessionActive,
   loginDemoUser,
   logoutDemoUser,
   resolveDemoEmergency,
@@ -87,6 +88,7 @@ describe('SHEGUARD Demo Mode store', () => {
     const woman = loginDemoUser('woman');
     expect(woman.fullName).toBe('Ananya Sharma');
     expect(getDemoSessionRole()).toBe('woman');
+    expect(isDemoSessionActive()).toBe(true);
 
     logoutDemoUser();
     expect(getDemoSessionRole()).toBeNull();

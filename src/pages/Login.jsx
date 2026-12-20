@@ -7,7 +7,7 @@ import { useAuth } from '../hooks/useAuth';
 
 export default function Login() {
   const navigate = useNavigate();
-  const { isAuthenticated, profile, isConfigured, isDemoMode, demoLogin } = useAuth();
+  const { isAuthenticated, profile, isConfigured, demoLogin } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -60,44 +60,40 @@ export default function Login() {
           </p>
         </div>
 
-        {isDemoMode ? (
-          <div className="space-y-4">
-            <div className="rounded-md border border-neutral-200 bg-neutral-50 p-4">
-              <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-                Demo Mode Active
-              </p>
-              <p className="mt-1 text-sm text-neutral-700">
-                Select a pre-paired account below. No registration or pairing required.
-              </p>
+        <div className="space-y-3 rounded-md border border-neutral-200 bg-neutral-50 p-4">
+          <p className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
+            Demo Mode Access
+          </p>
+          <p className="text-xs text-neutral-600">
+            Select a pre-paired demo account below (open the second role in another browser tab):
+          </p>
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => handleDemoLogin('woman')}
+              className="flex w-full items-center justify-center gap-2 rounded-md bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
+            >
+              <Shield className="h-4 w-4" />
+              <span>Login as Woman (Ananya Sharma)</span>
+            </button>
 
-              <div className="mt-4 space-y-2.5">
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin('woman')}
-                  className="flex w-full items-center justify-center gap-2 rounded-md bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700"
-                >
-                  <Shield className="h-4 w-4" />
-                  <span>Login as Woman (Ananya Sharma)</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleDemoLogin('caretaker')}
-                  className="flex w-full items-center justify-center gap-2 rounded-md bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800"
-                >
-                  <UserCheck className="h-4 w-4" />
-                  <span>Login as Caretaker (Rahul Sharma)</span>
-                </button>
-              </div>
-            </div>
-
-            <p className="text-center text-xs text-neutral-500">
-              Open a second tab in this same browser and sign in as the other role to test
-              real-time SOS alerts and live map updates.
-            </p>
+            <button
+              type="button"
+              onClick={() => handleDemoLogin('caretaker')}
+              className="flex w-full items-center justify-center gap-2 rounded-md bg-neutral-900 px-4 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800"
+            >
+              <UserCheck className="h-4 w-4" />
+              <span>Login as Caretaker (Rahul Sharma)</span>
+            </button>
           </div>
-        ) : (
-          <>
+        </div>
+
+        {isConfigured && (
+          <div className="mt-6 border-t border-neutral-200 pt-6">
+            <p className="mb-4 text-xs font-semibold uppercase tracking-wider text-neutral-500">
+              Account Login
+            </p>
+
             {error && (
               <div
                 role="alert"
@@ -146,20 +142,20 @@ export default function Login() {
 
               <button
                 type="submit"
-                disabled={submitting || !isConfigured}
-                className="w-full rounded-md bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:cursor-not-allowed disabled:opacity-50"
+                disabled={submitting}
+                className="w-full rounded-md border border-neutral-300 bg-white px-4 py-2.5 text-sm font-semibold text-neutral-900 hover:bg-neutral-50 disabled:cursor-not-allowed disabled:opacity-50"
               >
                 {submitting ? 'Signing in...' : 'Login'}
               </button>
             </form>
 
-            <p className="mt-6 text-center text-sm text-neutral-600">
+            <p className="mt-5 text-center text-sm text-neutral-600">
               Need an account?{' '}
               <Link to="/register" className="font-semibold text-red-600 hover:underline">
                 Create Account
               </Link>
             </p>
-          </>
+          </div>
         )}
       </div>
     </div>

@@ -1,10 +1,9 @@
 import { useEffect, useState } from 'react';
-import { isDemoMode } from '../firebase/config';
 import {
   subscribeToActiveEmergency,
   subscribeToEmergencyHistory,
 } from '../firebase/firestore';
-import { subscribeDemoEmergency } from '../demo/demoStore';
+import { isDemoSessionActive, subscribeDemoEmergency } from '../demo/demoStore';
 
 export function useEmergency(uid, role) {
   const [activeEmergency, setActiveEmergency] = useState(null);
@@ -20,7 +19,7 @@ export function useEmergency(uid, role) {
       return undefined;
     }
 
-    if (isDemoMode) {
+    if (isDemoSessionActive()) {
       setError(null);
       const unsubDemo = subscribeDemoEmergency((state) => {
         setActiveEmergency(state.activeEmergency);

@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { isDemoMode } from '../firebase/config';
 import { updateEmergencyLocation } from '../firebase/firestore';
-import { updateDemoEmergencyLocation } from '../demo/demoStore';
+import { isDemoSessionActive, updateDemoEmergencyLocation } from '../demo/demoStore';
 import { getDistanceMeters } from '../utils/formatters';
 
 const MIN_UPDATE_INTERVAL_MS = 5000;
@@ -116,7 +115,7 @@ export function useLocationTracking({ emergencyId, isActive }) {
         coords: null,
         lastSyncedAt: null,
       });
-      if (isDemoMode) {
+      if (isDemoSessionActive()) {
         updateDemoEmergencyLocation(emergencyId, {
           locationStatus: 'demo_fallback',
           locationError: msg,
@@ -172,7 +171,7 @@ export function useLocationTracking({ emergencyId, isActive }) {
         lastErrorStatusRef.current = null;
 
         try {
-          if (isDemoMode) {
+          if (isDemoSessionActive()) {
             updateDemoEmergencyLocation(emergencyId, {
               latitude,
               longitude,
@@ -211,7 +210,7 @@ export function useLocationTracking({ emergencyId, isActive }) {
         if (lastErrorStatusRef.current !== mapped.status) {
           lastErrorStatusRef.current = mapped.status;
           try {
-            if (isDemoMode) {
+            if (isDemoSessionActive()) {
               updateDemoEmergencyLocation(emergencyId, {
                 locationStatus: mapped.status,
                 locationError: mapped.error,

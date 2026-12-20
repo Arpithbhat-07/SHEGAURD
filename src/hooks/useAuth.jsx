@@ -1,9 +1,10 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
-import { auth, isDemoMode, isFirebaseConfigured } from '../firebase/config';
+import { auth, isFirebaseConfigured } from '../firebase/config';
 import { subscribeToUserProfile, updateUserPresence } from '../firebase/firestore';
 import {
   DEMO_USERS,
+  getDemoSessionRole,
   loginDemoUser,
   logoutDemoUser,
   subscribeDemoAuth,
@@ -12,31 +13,39 @@ import {
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const [demoRole, setDemoRole] = useState(() => getDemoSessionRole());
   const [authUser, setAuthUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [partnerProfile, setPartnerProfile] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
+  const isDemoMode = !isFirebaseConfigured || Boolean(demoRole);
+
+  useEffect(() => {
+    const unsubDemo = subscribeDemoAuth((role) => {
+      setDemoRole(role);
+    });
+    return () => unsubDemo();
+  }, []);
+
   useEffect(() => {
     if (isDemoMode) {
-      const unsubDemo = subscribeDemoAuth((role) => {
-        if (!role) {
-          setAuthUser(null);
-          setProfile(null);
-          setPartnerProfile(null);
-          setLoading(false);
-          return;
-        }
-        const demoUser = DEMO_USERS[role];
-        const demoPartner = role === 'woman' ? DEMO_USERS.caretaker : DEMO_USERS.woman;
-        setAuthUser({ uid: demoUser.uid, email: demoUser.email, displayName: demoUser.fullName });
-        setProfile(demoUser);
-        setPartnerProfile(demoPartner);
-        setError(null);
+      if (!demoRole) {
+        setAuthUser(null);
+        setProfile(null);
+        setPartnerProfile(null);
         setLoading(false);
-      });
-      return () => unsubDemo();
+        return undefined;
+      }
+      const demoUser = DEMO_USERS[demoRole];
+      const demoPartner = demoRole === 'woman' ? DEMO_USERS.caretaker : DEMO_USERS.woman;
+      setAuthUser({ uid: demoUser.uid, email: demoUser.email, displayName: demoUser.fullName });
+      setProfile(demoUser);
+      setPartnerProfile(demoPartner);
+      setError(null);
+      setLoading(false);
+      return undefined;
     }
 
     if (!isFirebaseConfigured || !auth) {
@@ -87,7 +96,7 @@ export function AuthProvider({ children }) {
       unsubAuth();
       if (unsubProfile) unsubProfile();
     };
-  }, []);
+  }, [isDemoMode, demoRole]);
 
   // Subscribe to connected partner profile whenever paired (Firebase mode)
   const partnerId =
@@ -111,7 +120,7 @@ export function AuthProvider({ children }) {
     );
 
     return () => unsubPartner();
-  }, [partnerId]);
+  }, [isDemoMode, partnerId]);
 
   // Best-effort online/last-seen presence tracking (Firebase mode)
   useEffect(() => {
@@ -142,7 +151,7 @@ export function AuthProvider({ children }) {
       document.removeEventListener('visibilitychange', handleVisibility);
       window.removeEventListener('pagehide', handlePageHide);
     };
-  }, [authUser?.uid, Boolean(profile)]);
+  }, [isDemoMode, authUser?.uid, Boolean(profile)]);
 
   const value = {
     authUser,
