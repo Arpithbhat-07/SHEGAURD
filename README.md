@@ -1,20 +1,34 @@
-# SHEGUARD — Women's Safety & Emergency Response Platform
+# SHEGUARD — Cross-Device Women's Safety & Emergency Response Platform
 
 > **Your safety. Your connection. Your peace of mind.**
 
-SHEGUARD is a real-time women's safety and emergency response web application built with React, Vite, Tailwind CSS, Leaflet/OpenStreetMap, and Firebase (Authentication, Cloud Firestore, Cloud Functions, and Cloud Messaging).
+SHEGUARD is a cross-device women's safety platform built with React, Vite, Tailwind CSS, Leaflet/OpenStreetMap, Web Audio API, Web Speech API, jsPDF, and Firebase (Authentication, Cloud Firestore, Cloud Functions v2, and Cloud Messaging).
 
 ---
 
-## Features
+## Features Implemented
 
-- **Role-Based Accounts:** Permanent `woman` and `caretaker` roles protected by Firebase Auth and Firestore Security Rules.
-- **Cryptographic 6-Digit Pairing:** One-time pairing codes generated via Cloud Functions (`crypto.randomInt`), stored only as SHA-256 hashes, valid for 10 minutes, and redeemed atomically via Firestore transactions.
-- **Press-and-Hold SOS (2s):** Prevents accidental emergency activation; functions even if GPS permission is denied.
-- **Real-Time GPS Tracking:** Continuous `navigator.geolocation.watchPosition()` updates throttled (~5s / meaningful movement) to Firestore and plotted live on an OpenStreetMap Leaflet map with accuracy radius and a Google Maps deep link.
-- **Emergency Buzzer (Web Audio API):** Loud dual-tone alarm without external audio files, explicit user audio unlock, autoplay-block warning, and caretaker-side mute/stop control.
-- **Foreground & Background Notifications:** Browser Notifications API + Firebase Cloud Messaging (FCM) via Cloud Functions and `public/firebase-messaging-sw.js`.
-- **Emergency Resolution & History:** Connected caretaker resolves active emergencies with confirmation, stopping the buzzer and location tracking immediately and logging the event in Emergency History.
+1. **Cross-Device Firebase Live Mode (Default when configured) & Demo Mode Fallback**
+   - Firebase Authentication, Firestore real-time `onSnapshot` listeners, Cloud Functions v2, and multi-device FCM push notifications (`fcmTokens` array + invalid-token cleanup).
+   - Clear **Live Mode** / **Demo Mode** status badge in the header and login views, plus offline detection banner.
+   - Automatic Demo Mode fallback when Firebase environment variables are missing (for local single-browser testing only).
+2. **Multiple Emergency Contacts (`/contacts` & `/pair`)**
+   - Add trusted caretakers by **registered email address** (`addEmergencyContactByEmail` Cloud Function) or **6-digit pairing code** (`generatePairingCode` / `redeemPairingCode`).
+   - Accept/decline pending invitations on the Caretaker Dashboard, edit contact name/relationship, select which contacts receive SOS alerts (`notifyOnSos`), and remove contacts.
+   - Authorised contacts can **Acknowledge** an active SOS (`acknowledgements`) and **Resolve** the emergency.
+3. **Safe Journey Mode (`/journey`)**
+   - Woman starts a journey with destination, expected arrival time, configurable grace period (`5–30 min`), and selected emergency contacts.
+   - Live countdown, progress bar, **I Have Arrived Safely**, **Extend Arrival Time**, and **Cancel Journey**.
+   - Scheduled Cloud Function (`checkOverdueJourneys`, every 1 minute) atomically marks overdue journeys and sends FCM push notifications without duplicate alerts.
+4. **Nearby Emergency Services (`/nearby`)**
+   - Uses actual GPS coordinates and OpenStreetMap Overpass API to list nearby **Police Stations**, **Hospitals**, and **Emergency Medical Facilities** on an interactive Leaflet map with Google Maps directions and real `tel:` call links when listed in OSM.
+5. **Voice-Activated SOS (Optional in `/settings`)**
+   - Disabled by default; requests microphone permission only when explicitly enabled.
+   - Configurable trigger phrase with a 5-second confirmation countdown (and Cancel button) to reduce false triggers, plus clear disclosure of foreground browser speech limitations.
+6. **Emergency Incident Reports (`/reports`)**
+   - Chronological incident history with date and status filters, detailed incident modal (location, notified contacts, acknowledgements, resolution details), and **CSV** / **PDF** export.
+7. **Accessibility, Dark Mode & Bilingual UI (English / ಕನ್ನಡ)**
+   - Persistent Light/Dark theme and English/Kannada language switcher in Navbar and Settings, mobile-first drawer navigation, and `>= 40–44px` accessible touch targets.
 
 ---
 
@@ -22,168 +36,73 @@ SHEGUARD is a real-time women's safety and emergency response web application bu
 
 ```text
 ├── functions/
-│   ├── index.js                 # Callable pairing/cancel/disconnect + FCM SOS trigger
+│   ├── index.js                 # Pairing, contacts, SOS push, overdue Safe Journey scheduler
 │   └── package.json
 ├── public/
 │   └── firebase-messaging-sw.js # FCM background service worker
 ├── src/
-│   ├── components/
-│   │   ├── Buzzer.jsx
-│   │   ├── ConfirmDialog.jsx
-│   │   ├── EmergencyAlert.jsx
-│   │   ├── LiveMap.jsx
-│   │   ├── Logo.jsx
-│   │   ├── Navbar.jsx
-│   │   ├── ProtectedRoute.jsx
-│   │   └── SOSButton.jsx
-│   ├── firebase/
-│   │   ├── auth.js
-│   │   ├── config.js
-│   │   ├── firestore.js
-│   │   └── messaging.js
-│   ├── hooks/
-│   │   ├── useAuth.jsx
-│   │   ├── useEmergency.js
-│   │   └── useLocationTracking.js
-│   ├── pages/
-│   │   ├── CaretakerDashboard.jsx
-│   │   ├── Landing.jsx
-│   │   ├── Login.jsx
-│   │   ├── Pairing.jsx
-│   │   ├── Register.jsx
-│   │   ├── Settings.jsx
-│   │   └── WomanDashboard.jsx
-│   ├── utils/
-│   │   ├── audio.js
-│   │   ├── formatters.js
-│   │   └── notifications.js
+│   ├── components/              # Buzzer, ConfirmDialog, EmergencyAlert, LiveMap, Logo, Navbar, ProtectedRoute, SOSButton
+│   ├── demo/                    # demoStore.js (local fallback when Firebase env is absent)
+│   ├── firebase/                # config.js, auth.js, firestore.js, messaging.js
+│   ├── hooks/                   # useAuth.jsx, useEmergency.js, useJourneys.js, useLocationTracking.js, usePreferences.jsx, useVoiceSOS.js
+│   ├── i18n/                    # translations.js (English & Kannada)
+│   ├── pages/                   # Landing, Login, Register, Pairing, WomanDashboard, CaretakerDashboard, EmergencyContacts, SafeJourney, NearbyServices, IncidentReports, Settings
+│   ├── utils/                   # audio.js, formatters.js, nearbyServices.js, notifications.js, reportExport.js
 │   ├── App.jsx
 │   ├── index.css
 │   └── main.jsx
-├── .env.example
-├── firebase.json
-├── firestore.indexes.json
+├── tests/sheguard.test.js
 ├── firestore.rules
-└── vercel.json
+├── firestore.indexes.json
+├── firebase.json
+├── vercel.json
+└── .env.example
 ```
 
 ---
 
-## Firebase Setup Instructions
+## Firebase & Deployment Steps
 
-### 1. Create a Firebase Project
-1. Go to the [Firebase Console](https://console.firebase.google.com/).
-2. Click **Add project**, enter a project name (e.g., `sheguard-prod`), and finish creating the project.
-
-### 2. Register a Web Application
-1. In **Project Overview**, click the **Web (`</>`)** icon to add a web app.
-2. Register the app name (e.g., `sheguard-web`) and copy the `firebaseConfig` values (`apiKey`, `authDomain`, `projectId`, `storageBucket`, `messagingSenderId`, `appId`).
-
-### 3. Enable Email/Password Authentication
-1. In the Firebase Console, open **Build → Authentication → Get started**.
-2. Go to **Sign-in method**, select **Email/Password**, enable it, and click **Save**.
-
-### 4. Create a Firestore Database
-1. Open **Build → Firestore Database → Create database**.
-2. Choose **Start in production mode** (we will deploy `firestore.rules` in step 9) and pick your preferred region.
-
-### 5. Enable Firebase Cloud Functions
-1. Upgrade the Firebase project to the **Blaze (pay-as-you-go)** plan, which is required for Cloud Functions v2 and outbound/FCM triggers.
-2. Install the Firebase CLI globally if needed:
+1. **Environment Variables (`.env` / Vercel):**
+   Set all 7 keys from `.env.example`:
+   - `VITE_FIREBASE_API_KEY`
+   - `VITE_FIREBASE_AUTH_DOMAIN`
+   - `VITE_FIREBASE_PROJECT_ID`
+   - `VITE_FIREBASE_STORAGE_BUCKET`
+   - `VITE_FIREBASE_MESSAGING_SENDER_ID`
+   - `VITE_FIREBASE_APP_ID`
+   - `VITE_FIREBASE_VAPID_KEY` (required for Web Push / FCM notifications)
+2. **Firebase Authentication:** Enable **Email/Password** and add your Vercel domain under **Authentication → Settings → Authorized domains**.
+3. **Firebase Blaze Plan:** Required for Cloud Functions v2 (`onCall`, `onDocumentCreated`, `onSchedule` `checkOverdueJourneys`).
+4. **Deploy Firestore Rules, Indexes & Cloud Functions:**
    ```bash
-   npm install -g firebase-tools
-   firebase login
+   cd functions && npm install && cd ..
+   firebase deploy --only firestore:rules,firestore:indexes,functions
    ```
-3. Associate this repository with your Firebase project:
+5. **Deploy Frontend to Vercel:**
    ```bash
-   firebase use --add
+   npm run build
+   vercel --prod
    ```
 
-### 6. Configure Firebase Cloud Messaging (FCM)
-1. Open **Project Settings → Cloud Messaging** in the Firebase Console.
-2. Ensure **Firebase Cloud Messaging API (V1)** is enabled.
-
-### 7. Generate a Web Push Certificate (VAPID Key)
-1. In **Project Settings → Cloud Messaging → Web configuration**, click **Generate key pair** under **Web Push certificates**.
-2. Copy the generated public key into `VITE_FIREBASE_VAPID_KEY`.
-
-### 8. Configure Environment Variables & Service Worker
-1. Copy `.env.example` to `.env`:
-   ```bash
-   cp .env.example .env
-   ```
-2. Fill in every `VITE_FIREBASE_*` value in `.env` (never commit `.env` or any service-account JSON keys to Git).
-3. `public/firebase-messaging-sw.js` is automatically registered by `src/firebase/messaging.js` with your runtime config query parameters—no hardcoded Firebase keys are needed inside `public/`.
-
-### 9. Deploy Firestore Security Rules & Indexes
-```bash
-firebase deploy --only firestore:rules,firestore:indexes
-```
-
-### 10. Deploy Cloud Functions
-```bash
-cd functions
-npm install
-cd ..
-firebase deploy --only functions
-```
-
 ---
 
-## Local Development
+## Two-Phone Cross-Device Testing Guide
 
-```bash
-npm install
-npm run dev
-```
-
-Open the local URL printed by Vite (e.g., `http://localhost:5173`).
-
-> **Note:** Browser Geolocation and Web Push / Service Workers work on `http://localhost` during local development and require **HTTPS** in production.
-
-Run unit tests and production build check:
-```bash
-npm test
-npm run build
-```
-
----
-
-## Deployment Instructions
-
-### Backend (Firebase)
-Deploy Firestore rules, indexes, and Cloud Functions:
-```bash
-firebase deploy --only firestore,functions
-```
-
-### Frontend (Vercel)
-1. Push this repository to GitHub (confirm `.env` is ignored by `.gitignore`).
-2. Import the repository in [Vercel](https://vercel.com/).
-3. Framework preset: **Vite**, Build Command: `npm run build`, Output Directory: `dist`.
-4. Add all 7 environment variables from `.env.example` in **Vercel Project Settings → Environment Variables**.
-5. Deploy. `vercel.json` handles SPA route rewrites (`/login`, `/woman/dashboard`, `/caretaker/dashboard`, etc.) and no-cache headers for `/firebase-messaging-sw.js`.
-6. After deploying, add your Vercel domain (e.g., `your-app.vercel.app`) to **Firebase Console → Authentication → Settings → Authorized domains**.
-
----
-
-## End-to-End Testing Checklist (Both Roles)
-
-1. **Woman Registration:** Open `/register`, create an account with role **Woman**. Verify redirect to `/pair`.
-2. **Caretaker Registration:** Open an Incognito window (or second browser/device), go to `/register`, create an account with role **Caretaker**. Verify redirect to `/pair`.
-3. **Pairing:**
-   - On the Woman window, click **Generate Pairing Code** and copy the 6-digit code.
-   - On the Caretaker window, enter the 6-digit code and click **Connect**.
-   - Verify both accounts immediately show connected status and can navigate to their dashboards.
-4. **Role Isolation:** Verify Woman cannot open `/caretaker/dashboard` and Caretaker cannot open `/woman/dashboard`.
-5. **Caretaker Arming:** On `/caretaker/dashboard`, click **Enable Emergency Sound** (listen for confirmation tone) and **Enable Notifications** (accept browser prompt).
-6. **SOS Activation:** On `/woman/dashboard`, press and hold **SOS – EMERGENCY** for 2 seconds and allow location permission.
-7. **Real-Time Alert & Tracking:**
-   - Verify Caretaker immediately sees the red **EMERGENCY ALERT RECEIVED** panel, hears the repeating Web Audio buzzer, receives a browser notification, and sees the woman's GPS location centered on the OpenStreetMap Leaflet map.
-   - Move the woman's device (or update location) and verify coordinates/timestamp update in real time.
-8. **Background Push Verification:** Close or background the caretaker tab, trigger a new SOS, and verify the FCM background notification arrives and opens `/caretaker/dashboard` on click.
-9. **Resolution:** On Caretaker dashboard, click **RESOLVE EMERGENCY** and confirm. Verify:
-   - Buzzer stops immediately.
-   - Woman's dashboard transitions out of the active SOS screen and displays resolution confirmation.
-   - Location `watchPosition` stops.
-   - The incident appears in **Emergency History** with status `RESOLVED`.
+1. **Phone 1 (Woman):** Open the deployed HTTPS site, ensure the **Live Mode** badge is shown, register a **Woman** account (`/register`), and verify redirect to `/contacts`.
+2. **Phone 2 (Caretaker):** Register a **Caretaker** account (`/register`), then open `/caretaker/dashboard`, click **Enable Sound** and **Enable Notifications**.
+3. **Connect Accounts:**
+   - Either on Phone 1 (`/contacts`), enter Phone 2's registered email and send invitation → on Phone 2 (`/caretaker/dashboard`), click **Accept** under Pending Invitations.
+   - Or on Phone 1 (`/pair`), generate a 6-digit pairing code → on Phone 2 (`/pair`), enter the 6-digit code.
+4. **Cross-Device SOS & Acknowledgement:**
+   - On Phone 1 (`/woman/dashboard`), press and hold **SOS – EMERGENCY** for 2 seconds.
+   - Verify Phone 2 immediately displays **EMERGENCY ALERT RECEIVED**, plays the Web Audio buzzer, receives a browser/FCM notification, and plots Phone 1's GPS location on the Leaflet map.
+   - Tap **Acknowledge Alert** on Phone 2 and verify Phone 1 displays the acknowledgement in real time.
+5. **Resolution & Incident Reports:**
+   - On Phone 2, tap **RESOLVE EMERGENCY** and confirm. Verify the buzzer stops and Phone 1 returns to the normal dashboard with a resolved confirmation banner.
+   - Open `/reports` on either phone to inspect the incident details and export CSV / PDF.
+6. **Safe Journey Mode:**
+   - On Phone 1 (`/journey`), start a journey with a short expected arrival time and grace period; verify Phone 2 sees the active journey and receives an overdue alert if unconfirmed past the grace period.
+7. **Location Denial, Voice SOS, Kannada & Dark Mode:**
+   - Deny location permission and verify SOS still sends cleanly while `/nearby` displays the location-denied prompt.
+   - In `/settings`, switch to **Dark Mode**, **ಕನ್ನಡ (Kannada)**, and optionally enable **Voice-Activated SOS**.

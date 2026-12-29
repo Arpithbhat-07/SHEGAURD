@@ -1,7 +1,12 @@
-export function formatTimestamp(value) {
-  if (!value) return '—';
+export function toDateObject(value) {
+  if (!value) return null;
   const date = typeof value.toDate === 'function' ? value.toDate() : new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+export function formatTimestamp(value) {
+  const date = toDateObject(value);
+  if (!date) return '—';
   return new Intl.DateTimeFormat(undefined, {
     dateStyle: 'medium',
     timeStyle: 'medium',
@@ -9,9 +14,8 @@ export function formatTimestamp(value) {
 }
 
 export function formatRelativeTime(value) {
-  if (!value) return 'Unknown';
-  const date = typeof value.toDate === 'function' ? value.toDate() : new Date(value);
-  if (Number.isNaN(date.getTime())) return 'Unknown';
+  const date = toDateObject(value);
+  if (!date) return 'Unknown';
 
   const diffSec = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
   if (diffSec < 10) return 'Just now';
@@ -28,6 +32,34 @@ export function formatCoordinates(latitude, longitude) {
     return 'Unavailable';
   }
   return `${latitude.toFixed(6)}, ${longitude.toFixed(6)}`;
+}
+
+export function formatDistance(meters) {
+  if (typeof meters !== 'number' || !Number.isFinite(meters)) return '—';
+  if (meters < 1000) return `${Math.round(meters)} m`;
+  return `${(meters / 1000).toFixed(2)} km`;
+}
+
+export function formatRemainingDuration(targetDateValue, nowMs = Date.now()) {
+  const target = toDateObject(targetDateValue);
+  if (!target) return { isOverdue: false, label: '—', diffMs: 0 };
+
+  const diffMs = target.getTime() - nowMs;
+  const absSec = Math.floor(Math.abs(diffMs) / 1000);
+  const hrs = Math.floor(absSec / 3600);
+  const mins = Math.floor((absSec % 3600) / 60);
+  const secs = absSec % 60;
+
+  const formatted =
+    hrs > 0
+      ? `${hrs}h ${String(mins).padStart(2, '0')}m`
+      : `${String(mins).padStart(2, '0')}m ${String(secs).padStart(2, '0')}s`;
+
+  return {
+    isOverdue: diffMs < 0,
+    label: formatted,
+    diffMs,
+  };
 }
 
 /**

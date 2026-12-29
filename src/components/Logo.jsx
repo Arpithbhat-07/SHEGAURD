@@ -12,7 +12,7 @@ export default function Logo({ size = 'md' }) {
         <ShieldCheck className={isSmall ? 'h-4 w-4' : 'h-5 w-5'} strokeWidth={2.25} />
       </span>
       <span
-        className={`font-bold tracking-tight text-neutral-900 ${
+        className={`font-bold tracking-tight text-neutral-900 dark:text-neutral-100 ${
           isSmall ? 'text-base' : 'text-lg'
         }`}
       >

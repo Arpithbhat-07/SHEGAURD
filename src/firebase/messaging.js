@@ -1,5 +1,5 @@
 import { getMessaging, getToken, isSupported, onMessage } from 'firebase/messaging';
-import { doc, serverTimestamp, updateDoc } from 'firebase/firestore';
+import { arrayUnion, doc, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { app, db, firebaseConfig, isFirebaseConfigured, vapidKey } from './config';
 
 function buildServiceWorkerUrl() {
@@ -71,6 +71,7 @@ export async function registerCaretakerPushNotifications(uid) {
 
     await updateDoc(doc(db, 'users', uid), {
       fcmToken: token,
+      fcmTokens: arrayUnion(token),
       fcmTokenUpdatedAt: serverTimestamp(),
     });
 

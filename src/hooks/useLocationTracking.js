@@ -1,6 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { updateEmergencyLocation } from '../firebase/firestore';
-import { isDemoSessionActive, updateDemoEmergencyLocation } from '../demo/demoStore';
+import { updateEmergencyLocation, updateJourneyLocation } from '../firebase/firestore';
+import {
+  isDemoSessionActive,
+  updateDemoEmergencyLocation,
+  updateDemoJourney,
+} from '../demo/demoStore';
 import { getDistanceMeters } from '../utils/formatters';
 
 const MIN_UPDATE_INTERVAL_MS = 5000;
@@ -12,7 +16,7 @@ function mapGeolocationError(geoError) {
     case 1:
       return {
         status: 'denied',
-        error: 'Location permission denied. SOS remains active without live GPS.',
+        error: 'Location permission denied. Alert remains active without live GPS.',
       };
     case 2:
       return {
@@ -32,10 +36,6 @@ function mapGeolocationError(geoError) {
   }
 }
 
-/**
- * Attempts a single fast GPS fix right before creating the SOS document.
- * Never rejects: returns unavailable metadata if permission is denied or GPS fails.
- */
 export function getInitialLocationSnapshot(timeoutMs = 4000) {
   return new Promise((resolve) => {
     if (typeof navigator === 'undefined' || !('geolocation' in navigator)) {
@@ -78,10 +78,10 @@ export function getInitialLocationSnapshot(timeoutMs = 4000) {
 }
 
 /**
- * Continuously watches browser geolocation while an emergency is ACTIVE.
- * Throttles Firestore writes to ~5s and meaningful movement (>= 5m) to avoid redundant writes.
+ * Continuously watches browser geolocation while an emergency or Safe Journey is active.
+ * targetType: 'emergency' | 'journey'
  */
-export function useLocationTracking({ emergencyId, isActive }) {
+export function useLocationTracking({ emergencyId, isActive, targetType = 'emergency' }) {
   const [trackingState, setTrackingState] = useState({
     status: 'idle',
     error: null,
@@ -94,6 +94,37 @@ export function useLocationTracking({ emergencyId, isActive }) {
   const lastErrorStatusRef = useRef(null);
 
   useEffect(() => {
+    async function persistLocation(payload) {
+      if (isDemoSessionActive()) {
+        if (targetType === 'journey') {
+          const hasCoords =
+            typeof payload.latitude === 'number' && typeof payload.longitude === 'number';
+          updateDemoJourney(emergencyId, {
+            ...(hasCoords
+              ? {
+                  latitude: payload.latitude,
+                  longitude: payload.longitude,
+                  accuracy: payload.accuracy ?? null,
+                  isDemoFallbackLocation: false,
+                  locationUpdatedAt: new Date().toISOString(),
+                }
+              : {}),
+            locationStatus: payload.locationStatus || 'available',
+            locationError: payload.locationError || null,
+          });
+        } else {
+          updateDemoEmergencyLocation(emergencyId, payload);
+        }
+        return;
+      }
+
+      if (targetType === 'journey') {
+        await updateJourneyLocation(emergencyId, payload);
+      } else {
+        await updateEmergencyLocation(emergencyId, payload);
+      }
+    }
+
     if (!isActive || !emergencyId) {
       lastWriteTimeRef.current = 0;
       lastWrittenCoordsRef.current = null;
@@ -115,17 +146,10 @@ export function useLocationTracking({ emergencyId, isActive }) {
         coords: null,
         lastSyncedAt: null,
       });
-      if (isDemoSessionActive()) {
-        updateDemoEmergencyLocation(emergencyId, {
-          locationStatus: 'demo_fallback',
-          locationError: msg,
-        });
-      } else {
-        updateEmergencyLocation(emergencyId, {
-          locationStatus: 'unsupported',
-          locationError: msg,
-        }).catch(() => {});
-      }
+      persistLocation({
+        locationStatus: isDemoSessionActive() ? 'demo_fallback' : 'unsupported',
+        locationError: msg,
+      }).catch(() => {});
       return undefined;
     }
 
@@ -162,32 +186,20 @@ export function useLocationTracking({ emergencyId, isActive }) {
           (elapsed >= MIN_UPDATE_INTERVAL_MS &&
             (movedMeters >= MIN_DISTANCE_CHANGE_METERS || accuracyImproved || elapsed >= 30000));
 
-        if (!shouldWrite) {
-          return;
-        }
+        if (!shouldWrite) return;
 
         lastWriteTimeRef.current = now;
         lastWrittenCoordsRef.current = { latitude, longitude, accuracy };
         lastErrorStatusRef.current = null;
 
         try {
-          if (isDemoSessionActive()) {
-            updateDemoEmergencyLocation(emergencyId, {
-              latitude,
-              longitude,
-              accuracy,
-              locationStatus: 'available',
-              locationError: null,
-            });
-          } else {
-            await updateEmergencyLocation(emergencyId, {
-              latitude,
-              longitude,
-              accuracy,
-              locationStatus: 'available',
-              locationError: null,
-            });
-          }
+          await persistLocation({
+            latitude,
+            longitude,
+            accuracy,
+            locationStatus: 'available',
+            locationError: null,
+          });
           setTrackingState((prev) => ({
             ...prev,
             lastSyncedAt: new Date(),
@@ -210,17 +222,10 @@ export function useLocationTracking({ emergencyId, isActive }) {
         if (lastErrorStatusRef.current !== mapped.status) {
           lastErrorStatusRef.current = mapped.status;
           try {
-            if (isDemoSessionActive()) {
-              updateDemoEmergencyLocation(emergencyId, {
-                locationStatus: mapped.status,
-                locationError: mapped.error,
-              });
-            } else {
-              await updateEmergencyLocation(emergencyId, {
-                locationStatus: mapped.status,
-                locationError: mapped.error,
-              });
-            }
+            await persistLocation({
+              locationStatus: mapped.status,
+              locationError: mapped.error,
+            });
           } catch {
             // Ignore secondary error while reporting location failure
           }
@@ -236,7 +241,7 @@ export function useLocationTracking({ emergencyId, isActive }) {
     return () => {
       navigator.geolocation.clearWatch(watchId);
     };
-  }, [emergencyId, isActive]);
+  }, [emergencyId, isActive, targetType]);
 
   return trackingState;
 }

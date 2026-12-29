@@ -10,9 +10,9 @@ export default function ProtectedRoute({ allowedRoles, children }) {
 
   if (loading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-neutral-50">
-        <div className="flex flex-col items-center gap-3 text-sm text-neutral-600">
-          <div className="h-7 w-7 animate-spin rounded-full border-2 border-neutral-300 border-t-red-600" />
+      <div className="flex min-h-screen items-center justify-center bg-neutral-50 dark:bg-neutral-950">
+        <div className="flex flex-col items-center gap-3 text-sm text-neutral-600 dark:text-neutral-300">
+          <div className="h-7 w-7 animate-spin rounded-full border-2 border-neutral-300 border-t-red-600 dark:border-neutral-700" />
           <span>Verifying session...</span>
         </div>
       </div>

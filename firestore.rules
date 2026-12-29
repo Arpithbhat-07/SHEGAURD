@@ -14,15 +14,37 @@ service cloud.firestore {
       return get(/databases/$(database)/documents/users/$(uid)).data;
     }
 
+    function isConnectedPair(womanId, contactUid) {
+      return (
+        exists(/databases/$(database)/documents/emergencyContacts/$(womanId + '_' + contactUid))
+        && get(/databases/$(database)/documents/emergencyContacts/$(womanId + '_' + contactUid)).data.status == 'CONNECTED'
+      ) || (
+        exists(/databases/$(database)/documents/users/$(womanId))
+        && getUserData(womanId).caretakerId == contactUid
+      );
+    }
+
+    function hasAnyEmergencyContactLink(womanId, contactUid) {
+      return exists(/databases/$(database)/documents/emergencyContacts/$(womanId + '_' + contactUid))
+        || exists(/databases/$(database)/documents/emergencyContacts/$(contactUid + '_' + womanId));
+    }
+
+    function isAuthorizedEmergencyContact(data) {
+      return isSignedIn() && (
+        data.caretakerId == request.auth.uid
+        || (data.notifiedContactIds is list && request.auth.uid in data.notifiedContactIds)
+      );
+    }
+
     // Users collection:
-    // - Users can read their own profile or their connected partner's profile.
-    // - Users can create their own profile once with role 'woman' or 'caretaker' and null pairing IDs.
-    // - Users can update safe profile/presence/FCM fields, but cannot change uid, role, caretakerId, womanId, or createdAt.
+    // - Users can read their own profile or profiles of connected emergency contacts / partners.
+    // - Role, uid, caretakerId, womanId, and createdAt are immutable from client updates.
     match /users/{uid} {
       allow read: if isOwner(uid)
         || (isSignedIn() && (
           resource.data.caretakerId == request.auth.uid
           || resource.data.womanId == request.auth.uid
+          || hasAnyEmergencyContactLink(uid, request.auth.uid)
         ));
 
       allow create: if isOwner(uid)
@@ -46,22 +68,50 @@ service cloud.firestore {
         && request.resource.data.womanId == resource.data.womanId
         && request.resource.data.createdAt == resource.data.createdAt
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-          'fullName', 'phone', 'fcmToken', 'fcmTokenUpdatedAt',
-          'lastSeenAt', 'isOnline', 'updatedAt'
+          'fullName', 'phone', 'fcmToken', 'fcmTokens', 'fcmTokenUpdatedAt',
+          'lastSeenAt', 'isOnline', 'updatedAt', 'preferences'
         ]);
 
       allow delete: if false;
     }
 
+    // Emergency contacts collection:
+    // - Deterministic ID: {womanId}_{contactUid}
+    // - Creation and invitation acceptance are validated by Cloud Functions.
+    // - Woman can edit display label, relationship, and SOS notification selection, or remove the contact.
+    match /emergencyContacts/{linkId} {
+      allow read: if isSignedIn() && (
+        resource.data.womanId == request.auth.uid
+        || resource.data.contactUid == request.auth.uid
+      );
+
+      allow create: if false;
+
+      allow update: if isSignedIn()
+        && resource.data.womanId == request.auth.uid
+        && request.resource.data.linkId == resource.data.linkId
+        && request.resource.data.womanId == resource.data.womanId
+        && request.resource.data.contactUid == resource.data.contactUid
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'contactName', 'relationship', 'notifyOnSos', 'updatedAt'
+        ]);
+
+      allow delete: if isSignedIn() && (
+        resource.data.womanId == request.auth.uid
+        || resource.data.contactUid == request.auth.uid
+      );
+    }
+
     // Emergencies collection:
-    // - Only the woman and her connected caretaker can read the emergency.
-    // - Only the paired woman can create an ACTIVE emergency referencing her connected caretaker.
-    // - Only the woman can update location fields while the emergency is ACTIVE.
-    // - Only the connected caretaker can resolve an ACTIVE emergency.
+    // - Only the woman and authorised notified contacts can read the emergency.
+    // - Only the woman can create an ACTIVE emergency referencing her connected contact(s).
+    // - Woman can update live GPS while ACTIVE.
+    // - Any authorised contact can acknowledge once or resolve the ACTIVE emergency.
     match /emergencies/{emergencyId} {
       allow read: if isSignedIn() && (
         resource.data.womanId == request.auth.uid
-        || resource.data.caretakerId == request.auth.uid
+        || isAuthorizedEmergencyContact(resource.data)
       );
 
       allow create: if isSignedIn()
@@ -72,16 +122,21 @@ service cloud.firestore {
         && request.resource.data.resolvedBy == null
         && exists(/databases/$(database)/documents/users/$(request.auth.uid))
         && getUserData(request.auth.uid).role == 'woman'
-        && getUserData(request.auth.uid).caretakerId != null
-        && request.resource.data.caretakerId == getUserData(request.auth.uid).caretakerId;
+        && request.resource.data.caretakerId != null
+        && request.resource.data.notifiedContactIds is list
+        && request.resource.data.notifiedContactIds.size() >= 1
+        && request.resource.data.notifiedContactIds.size() <= 10
+        && request.resource.data.caretakerId in request.resource.data.notifiedContactIds
+        && isConnectedPair(request.auth.uid, request.resource.data.caretakerId);
 
       allow update: if isSignedIn() && resource.data.status == 'ACTIVE' && (
-        // Woman updates live GPS location for her active emergency only
+        // Woman updates live GPS location for her active emergency
         (
           resource.data.womanId == request.auth.uid
           && request.resource.data.status == 'ACTIVE'
           && request.resource.data.womanId == resource.data.womanId
           && request.resource.data.caretakerId == resource.data.caretakerId
+          && request.resource.data.notifiedContactIds == resource.data.notifiedContactIds
           && request.resource.data.emergencyId == resource.data.emergencyId
           && request.resource.data.activatedAt == resource.data.activatedAt
           && request.resource.data.resolvedAt == resource.data.resolvedAt
@@ -92,21 +147,83 @@ service cloud.firestore {
           ])
         )
         ||
-        // Connected caretaker resolves the active emergency
+        // Authorised contact acknowledges receipt of the emergency
         (
-          resource.data.caretakerId == request.auth.uid
+          isAuthorizedEmergencyContact(resource.data)
+          && request.resource.data.status == 'ACTIVE'
+          && request.resource.data.womanId == resource.data.womanId
+          && request.resource.data.caretakerId == resource.data.caretakerId
+          && request.resource.data.notifiedContactIds == resource.data.notifiedContactIds
+          && request.resource.data.emergencyId == resource.data.emergencyId
+          && request.resource.data.activatedAt == resource.data.activatedAt
+          && request.resource.data.resolvedAt == resource.data.resolvedAt
+          && request.resource.data.resolvedBy == resource.data.resolvedBy
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['acknowledgements'])
+          && request.resource.data.acknowledgements is map
+          && (
+            !(resource.data.acknowledgements is map)
+            || request.resource.data.acknowledgements.diff(resource.data.acknowledgements).affectedKeys().hasOnly([request.auth.uid])
+          )
+        )
+        ||
+        // Authorised contact resolves the active emergency
+        (
+          isAuthorizedEmergencyContact(resource.data)
           && request.resource.data.status == 'RESOLVED'
           && request.resource.data.resolvedBy == request.auth.uid
           && request.resource.data.resolvedAt != null
           && request.resource.data.womanId == resource.data.womanId
           && request.resource.data.caretakerId == resource.data.caretakerId
+          && request.resource.data.notifiedContactIds == resource.data.notifiedContactIds
           && request.resource.data.emergencyId == resource.data.emergencyId
           && request.resource.data.activatedAt == resource.data.activatedAt
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
-            'status', 'resolvedAt', 'resolvedBy', 'resolutionNote'
+            'status', 'resolvedAt', 'resolvedBy', 'resolvedByName', 'resolutionNote'
           ])
         )
       );
+
+      allow delete: if false;
+    }
+
+    // Safe Journey sessions:
+    // - Only the woman and selected emergency contacts can read the journey.
+    // - Only the woman can create and update her own active/overdue journey.
+    match /journeys/{journeyId} {
+      allow read: if isSignedIn() && (
+        resource.data.womanId == request.auth.uid
+        || (resource.data.notifiedContactIds is list && request.auth.uid in resource.data.notifiedContactIds)
+      );
+
+      allow create: if isSignedIn()
+        && request.resource.data.journeyId == journeyId
+        && request.resource.data.womanId == request.auth.uid
+        && request.resource.data.status == 'ACTIVE'
+        && request.resource.data.overdueAlertSent == false
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && getUserData(request.auth.uid).role == 'woman'
+        && request.resource.data.destination is string
+        && request.resource.data.destination.size() >= 1
+        && request.resource.data.notifiedContactIds is list
+        && request.resource.data.notifiedContactIds.size() >= 1
+        && request.resource.data.notifiedContactIds.size() <= 10
+        && request.resource.data.gracePeriodMinutes is number
+        && request.resource.data.gracePeriodMinutes >= 1
+        && request.resource.data.gracePeriodMinutes <= 60;
+
+      allow update: if isSignedIn()
+        && resource.data.womanId == request.auth.uid
+        && resource.data.status in ['ACTIVE', 'OVERDUE']
+        && request.resource.data.journeyId == resource.data.journeyId
+        && request.resource.data.womanId == resource.data.womanId
+        && request.resource.data.notifiedContactIds == resource.data.notifiedContactIds
+        && request.resource.data.startedAt == resource.data.startedAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+          'latitude', 'longitude', 'accuracy', 'locationUpdatedAt',
+          'locationStatus', 'locationError', 'expectedArrivalAt',
+          'status', 'overdueAlertSent', 'overdueAlertAt',
+          'completedAt', 'cancelledAt', 'updatedAt'
+        ]);
 
       allow delete: if false;
     }

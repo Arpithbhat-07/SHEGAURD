@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import L from 'leaflet';
 import { ExternalLink, MapPinOff } from 'lucide-react';
 import { formatCoordinates, formatTimestamp } from '../utils/formatters';
+import { usePreferences } from '../hooks/usePreferences';
 
 function createMarkerIcon() {
   return L.divIcon({
@@ -12,7 +13,8 @@ function createMarkerIcon() {
   });
 }
 
-export default function LiveMap({ emergency }) {
+export default function LiveMap({ emergency, title }) {
+  const { t } = usePreferences();
   const mapContainerRef = useRef(null);
   const mapRef = useRef(null);
   const markerRef = useRef(null);
@@ -27,7 +29,7 @@ export default function LiveMap({ emergency }) {
   const latitude = emergency?.latitude;
   const longitude = emergency?.longitude;
   const accuracy = emergency?.accuracy;
-  const emergencyId = emergency?.emergencyId || emergency?.id;
+  const emergencyId = emergency?.emergencyId || emergency?.journeyId || emergency?.id;
 
   useEffect(() => {
     if (!hasCoordinates || !mapContainerRef.current) {
@@ -91,7 +93,6 @@ export default function LiveMap({ emergency }) {
         }
       }
 
-      // Automatically center on first coordinate arrival for this emergency
       if (centeredEmergencyIdRef.current !== emergencyId) {
         mapRef.current.setView([latitude, longitude], 16, { animate: true });
         centeredEmergencyIdRef.current = emergencyId;
@@ -116,9 +117,11 @@ export default function LiveMap({ emergency }) {
 
   if (!emergency) {
     return (
-      <div className="rounded-lg border border-neutral-200 bg-white p-5">
-        <h3 className="text-sm font-semibold text-neutral-900">Live Location Map</h3>
-        <p className="mt-2 text-sm text-neutral-600">
+      <div className="rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
+        <h3 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">
+          {title || t('liveMapTitle')}
+        </h3>
+        <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-400">
           Live GPS tracking activates automatically when an SOS emergency is triggered.
         </p>
       </div>
@@ -126,18 +129,20 @@ export default function LiveMap({ emergency }) {
   }
 
   return (
-    <div className="rounded-lg border border-neutral-200 bg-white p-5">
+    <div className="rounded-lg border border-neutral-200 bg-white p-5 dark:border-neutral-800 dark:bg-neutral-900">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-base font-semibold text-neutral-900">Live Location Map</h3>
+        <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
+          {title || t('liveMapTitle')}
+        </h3>
 
         {hasCoordinates && (
           <a
             href={`https://www.google.com/maps?q=${latitude},${longitude}`}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-xs font-medium text-neutral-800 hover:bg-neutral-50 dark:border-neutral-700 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700"
           >
-            <span>Open in Google Maps</span>
+            <span>{t('openInGoogleMaps')}</span>
             <ExternalLink className="h-3.5 w-3.5" />
           </a>
         )}
@@ -146,29 +151,31 @@ export default function LiveMap({ emergency }) {
       {hasCoordinates ? (
         <>
           {emergency?.isDemoFallbackLocation && (
-            <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900">
+            <div className="mt-3 rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
               Demonstration Location (Mangaluru): Actual GPS permission was unavailable, so a
               labelled demonstration location is displayed instead of live GPS.
             </div>
           )}
           <div
             ref={mapContainerRef}
-            className="mt-4 h-72 w-full overflow-hidden rounded-md border border-neutral-200 sm:h-80"
+            className="mt-4 h-72 w-full overflow-hidden rounded-md border border-neutral-200 sm:h-80 dark:border-neutral-700"
           />
-          <div className="mt-4 grid gap-3 border-t border-neutral-100 pt-3 text-xs text-neutral-700 sm:grid-cols-3">
+          <div className="mt-4 grid gap-3 border-t border-neutral-100 pt-3 text-xs text-neutral-700 sm:grid-cols-3 dark:border-neutral-800 dark:text-neutral-300">
             <div>
-              <span className="block text-neutral-500">
+              <span className="block text-neutral-500 dark:text-neutral-400">
                 {emergency?.isDemoFallbackLocation
                   ? 'Demo Coordinates (Mangaluru)'
-                  : 'Coordinates (Lat, Lng)'}
+                  : t('coordinatesLabel')}
               </span>
-              <span className="font-mono font-medium text-neutral-900">
+              <span className="font-mono font-medium text-neutral-900 dark:text-neutral-100">
                 {formatCoordinates(latitude, longitude)}
               </span>
             </div>
             <div>
-              <span className="block text-neutral-500">Location Accuracy</span>
-              <span className="font-medium text-neutral-900">
+              <span className="block text-neutral-500 dark:text-neutral-400">
+                {t('accuracyLabel')}
+              </span>
+              <span className="font-medium text-neutral-900 dark:text-neutral-100">
                 {emergency?.isDemoFallbackLocation
                   ? 'Demonstration fallback (not live GPS)'
                   : typeof accuracy === 'number'
@@ -177,22 +184,24 @@ export default function LiveMap({ emergency }) {
               </span>
             </div>
             <div>
-              <span className="block text-neutral-500">Last Updated</span>
-              <span className="font-medium text-neutral-900">
+              <span className="block text-neutral-500 dark:text-neutral-400">
+                {t('lastUpdatedLabel')}
+              </span>
+              <span className="font-medium text-neutral-900 dark:text-neutral-100">
                 {formatTimestamp(emergency.locationUpdatedAt)}
               </span>
             </div>
           </div>
         </>
       ) : (
-        <div className="mt-4 flex flex-col items-center justify-center rounded-md border border-dashed border-neutral-300 bg-neutral-50 px-4 py-10 text-center">
+        <div className="mt-4 flex flex-col items-center justify-center rounded-md border border-dashed border-neutral-300 bg-neutral-50 px-4 py-10 text-center dark:border-neutral-700 dark:bg-neutral-950">
           <MapPinOff className="h-7 w-7 text-neutral-400" />
-          <p className="mt-2 text-sm font-medium text-neutral-800">
-            Live GPS coordinates are currently unavailable
+          <p className="mt-2 text-sm font-medium text-neutral-800 dark:text-neutral-200">
+            {t('locationUnavailableTitle')}
           </p>
-          <p className="mt-1 max-w-md text-xs text-neutral-600">
+          <p className="mt-1 max-w-md text-xs text-neutral-600 dark:text-neutral-400">
             {emergency.locationError ||
-              'Waiting for GPS signal from the woman’s browser. SOS remains active.'}
+              'Waiting for GPS signal from the woman’s browser. Alert remains active.'}
           </p>
         </div>
       )}

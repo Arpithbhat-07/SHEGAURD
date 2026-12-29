@@ -1,26 +1,50 @@
 import { createContext, useContext, useEffect, useState } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from '../firebase/config';
-import { subscribeToUserProfile, updateUserPresence } from '../firebase/firestore';
+import {
+  subscribeToEmergencyContacts,
+  subscribeToUserProfile,
+  updateUserPresence,
+} from '../firebase/firestore';
 import {
   DEMO_USERS,
   getDemoSessionRole,
   loginDemoUser,
   logoutDemoUser,
   subscribeDemoAuth,
+  subscribeDemoContacts,
 } from '../demo/demoStore';
+import { usePreferences } from './usePreferences';
 
 const AuthContext = createContext(null);
 
 export function AuthProvider({ children }) {
+  const { syncFromProfile } = usePreferences();
+
   const [demoRole, setDemoRole] = useState(() => getDemoSessionRole());
   const [authUser, setAuthUser] = useState(null);
   const [profile, setProfile] = useState(null);
   const [partnerProfile, setPartnerProfile] = useState(null);
+  const [emergencyContacts, setEmergencyContacts] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [isOnline, setIsOnline] = useState(
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
   const isDemoMode = !isFirebaseConfigured || Boolean(demoRole);
+
+  // Browser online/offline status listener
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
 
   useEffect(() => {
     const unsubDemo = subscribeDemoAuth((role) => {
@@ -35,6 +59,7 @@ export function AuthProvider({ children }) {
         setAuthUser(null);
         setProfile(null);
         setPartnerProfile(null);
+        setEmergencyContacts([]);
         setLoading(false);
         return undefined;
       }
@@ -45,7 +70,11 @@ export function AuthProvider({ children }) {
       setPartnerProfile(demoPartner);
       setError(null);
       setLoading(false);
-      return undefined;
+
+      const unsubDemoContacts = subscribeDemoContacts((contacts) => {
+        setEmergencyContacts(contacts);
+      });
+      return () => unsubDemoContacts();
     }
 
     if (!isFirebaseConfigured || !auth) {
@@ -54,6 +83,7 @@ export function AuthProvider({ children }) {
     }
 
     let unsubProfile = null;
+    let unsubContacts = null;
 
     const unsubAuth = onAuthStateChanged(
       auth,
@@ -62,6 +92,10 @@ export function AuthProvider({ children }) {
           unsubProfile();
           unsubProfile = null;
         }
+        if (unsubContacts) {
+          unsubContacts();
+          unsubContacts = null;
+        }
 
         setAuthUser(user);
         setError(null);
@@ -69,6 +103,7 @@ export function AuthProvider({ children }) {
         if (!user) {
           setProfile(null);
           setPartnerProfile(null);
+          setEmergencyContacts([]);
           setLoading(false);
           return;
         }
@@ -78,7 +113,19 @@ export function AuthProvider({ children }) {
           user.uid,
           (userProfile) => {
             setProfile(userProfile);
+            if (userProfile?.preferences) {
+              syncFromProfile(userProfile.preferences);
+            }
             setLoading(false);
+
+            if (userProfile?.role && !unsubContacts) {
+              unsubContacts = subscribeToEmergencyContacts(
+                user.uid,
+                userProfile.role,
+                (contacts) => setEmergencyContacts(contacts),
+                () => setEmergencyContacts([])
+              );
+            }
           },
           (err) => {
             setError(err?.message || 'Unable to load user profile.');
@@ -95,15 +142,17 @@ export function AuthProvider({ children }) {
     return () => {
       unsubAuth();
       if (unsubProfile) unsubProfile();
+      if (unsubContacts) unsubContacts();
     };
-  }, [isDemoMode, demoRole]);
+  }, [isDemoMode, demoRole, syncFromProfile]);
 
-  // Subscribe to connected partner profile whenever paired (Firebase mode)
+  // Subscribe to primary connected partner profile (backward-compatible + first connected contact)
+  const firstConnectedContact = emergencyContacts.find((c) => c.status === 'CONNECTED');
   const partnerId =
     !isDemoMode && profile?.role === 'woman'
-      ? profile.caretakerId
+      ? profile.caretakerId || firstConnectedContact?.contactUid || null
       : !isDemoMode && profile?.role === 'caretaker'
-        ? profile.womanId
+        ? profile.womanId || firstConnectedContact?.womanId || null
         : null;
 
   useEffect(() => {
@@ -153,12 +202,19 @@ export function AuthProvider({ children }) {
     };
   }, [isDemoMode, authUser?.uid, Boolean(profile)]);
 
+  const connectedContacts = emergencyContacts.filter((c) => c.status === 'CONNECTED');
+  const pendingInvitations = emergencyContacts.filter((c) => c.status === 'PENDING');
+
   const value = {
     authUser,
     profile,
     partnerProfile,
+    emergencyContacts,
+    connectedContacts,
+    pendingInvitations,
     loading,
     error,
+    isOnline,
     isAuthenticated: Boolean(authUser && profile),
     isConfigured: isFirebaseConfigured,
     isDemoMode,
